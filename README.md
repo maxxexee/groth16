@@ -97,7 +97,8 @@ package is MIT licensed, see `LICENSE`, and carries no code from it.
 
 ## Remaining gaps
 
-- No consumer realm and no Onyx deployment yet. This is the package only.
+- No consumer realm yet. The package is submitted to `onyx-1` and parked under
+  the `inert` policy, waiting for an approver.
 - The converter is validated against two real circuits (one and four public
   signals) and one synthetic vector. Nothing here has a nontrivial constraint
   system yet: both circuits are multiplications, so a hash circuit (Poseidon or
@@ -105,7 +106,8 @@ package is MIT licensed, see `LICENSE`, and carries no code from it.
 - The local ceremony is a single contribution, so the test vector's proving key
   is not a secret from its author. That is acceptable for a vector and is called
   out in `circuits/README.md`.
-- Gas numbers come from the test harness, not from a transaction on Onyx.
+- Verification gas comes from the test harness. The one on-chain figure so far
+  is the `addpkg`, which is a deploy cost, not a verification cost.
 
 ## License
 
@@ -180,3 +182,37 @@ gnokey maketx addpkg \
 
 Drop `-simulate only` to broadcast. The simulation prints the exact storage fee
 and a suggested gas figure; use those.
+
+### Submitted, not yet callable
+
+`addpkg` landed on 2026-11-25 at height 1,388,296:
+
+| Field | Value |
+|---|---|
+| tx | `OPy5gSwfBhTJ3jTup4RiUqumGGwcOozermLY1EnR3N8=` |
+| gas used | 40,620,460 |
+| gas fee | 120,000 ugnot |
+| storage deposit | none yet |
+| status | `inert`, waiting for an approver |
+
+`onyx-1` runs `vm:p:code_submission_policy = "inert"`. Under that policy
+`addpkg` stores the source without typechecking it, without executing it and
+without taking the storage deposit. One of the chain's seven `pkg_approvers`
+has to send `enablepkg` before the package is callable, and it was still parked
+when this was written.
+
+Check the state with:
+
+```bash
+gnokey query vm/qpkgmeta_json \
+  -data gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 \
+  -remote https://rpc.onyx.testnets.gno.land:443
+```
+
+`"status":"live"` means enabled, `"inert"` means still parked, `"absent"`
+means nothing landed.
+
+Of the 40,620,460 gas, about 37.3M is the per-byte preprocess charge: 29,868
+source bytes at 1,250 gas each. Most of those bytes are the generated test
+vectors, which nothing on chain needs. A deploy directory holding only
+`gnomod.toml` and `groth16.gno` is 9,428 bytes, so roughly a third of the cost.
