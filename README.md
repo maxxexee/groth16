@@ -1,0 +1,168 @@
+# groth16 for Gno
+
+A Groth16 zkSNARK verifier for Gno.land, written in Gno on top of the chain's
+`crypto/bn254` precompiles. One pure package, no trusted verifier service, no
+off-chain oracle.
+
+Any realm can import it and check that a proof is valid for a verifying key and
+a set of public inputs. The circuit stays on chain next to the code that trusts
+it.
+
+## What has been run
+
+Everything in this table was executed in this repository. Commands are in
+`circuits/README.md`.
+
+| Check | Command | Result |
+|---|---|---|
+| Package tests | `gno test .` in `gno.land/p/zk/groth16/v0` | 16 tests pass, exit 0 |
+| Real circom proof, on chain | `TestRealProofVerifies` | passes; circuit `multiplier.circom`, public signal `33` |
+| Real 4-signal circuit, on chain | `TestProductProofVerifies` | passes; circuit `product.circom`, public signals `42, 2, 3, 7` |
+| Real proof, wrong input | `TestRealProofRejectsWrongInput` | `ErrInvalidProof` |
+| Synthetic valid proof, 2 inputs | `TestVectorVerifies` | passes through four pairings with a 2-input MSM |
+| Wrong public input | `TestVectorRejectsWrongInput` | `ErrInvalidProof` |
+| Tampered `B` (valid point) | `TestVectorRejectsTamperedProof` | `ErrInvalidProof` |
+| Dropped input | `TestVectorRejectsDroppedInput` | `ErrPublicInputs` |
+| Degenerate key | `TestVerifyRejectsDegenerateKey` | `ErrMalformedKey` |
+| Infinity in proof | `TestVerifyRejectsInfinityInProof` | `ErrMalformedProof` |
+| Off-curve key point | `TestVerifyRejectsOffCurveKeyPoint` | `ErrMalformedKey` |
+| G2 byte layout | `TestG2GeneratorEncodingIsAccepted` | precompiles accept the constant |
+| Converter layouts | `node tools/snarkjs_to_gno.mjs --selftest` | G1, G2 and field bases match |
+
+Toolchain used: circom 2.2.3 compiled from source, snarkjs 0.7.6, Gno built from
+`gnolang/gno` master.
+
+## Measured cost
+
+From `gno test -v`, which includes the test harness and the key and proof
+validation probes, so treat both as upper bounds:
+
+| Proof | Public inputs | Gas |
+|---|---|---|
+| Real circom proof | 1 | 16,139,110 |
+| Synthetic vector | 2 | 17,719,944 |
+| Real circom proof | 4 | 20,915,515 |
+
+Two pairing factors cost 4,630,081 in `TestPairingProductOfInverseIsOne`, so a
+bare four-pair check is roughly 9 to 10M. The remainder is one G1 multiplication
+per public input plus validation.
+
+At 1 ugnot per 1000 gas, a verification costs about 0.016 GNOT at one public
+input and 0.021 GNOT at four. Each extra public input adds roughly 1.6M.
+
+## Prior art and attribution
+
+There is already a Groth16 verifier in the Gno tree:
+`gnovm/stdlibs/crypto/cometblszk`. It is a pure-Gno port of Union's CometBLS
+verifier (`evm/contracts/lib/CometblsZKVerifier.sol`), sourced from
+`onbloc/gno-ibc/stdlibs/crypto` and merged into `gnolang/gno` by moul in PR
+#5725 on 2026-05-28, co-authored by Lee ByeongJun. It is fixed to Union's
+circuit: hard-coded key, fixed input shape, not importable for another circuit.
+It is prior art for the same idea on this chain and worth reading for the
+CometBLS case.
+
+The equation and the byte layouts here are taken from the Groth16 paper and
+EIP-196/EIP-197, not from that file. A four-factor product with a negated `A`,
+G2 in `x_imag|x_real|y_imag|y_real` order, and a check that the pairing result
+is exactly `0...01` are what the standard and the precompile require, so any
+correct verifier looks the same at that level. Nothing here is copied from
+`cometblszk`; where the two resemble each other is where the spec and the
+precompile leave no choice.
+
+What this package adds is the surface: an arbitrary verifying key, key and proof
+validation including the infinity rejection, a variable-length IC vector, and
+the converter and vectors shipped alongside.
+
+The Gno monorepo is GPL, copyright NewTendermint LLC (`LICENSE.md`). This
+package is MIT licensed, see `LICENSE`, and carries no code from it.
+
+## Trust model, stated plainly
+
+- **The verifying key is the trust anchor.** Whoever ran the circuit-specific
+  trusted setup can forge proofs for that circuit. On Gno the key has to be
+  pinned in the consuming realm's state or source, and the setup contributors
+  and ceremony have to be published.
+- **The verifier proves the statement, not the inputs.** A valid proof says the
+  private inputs satisfy the circuit. It says nothing about whether those inputs
+  were true in the world.
+- **Replay and double-use are the realm's job.** `Verify` is stateless. A
+  nullifier set, a used-proof set or a nonce belongs in the importing realm. This
+  package will happily verify the same proof twice.
+- **Malleability.** The precompiles reduce scalars modulo the group order, so two
+  encodings of the same public input verify identically. Do not treat accepted
+  input bytes as canonical, and do not use them as a map key without normalising.
+- **Infinity is rejected on purpose.** With every key term at infinity the
+  pairing product equals one and a zero proof would pass, so a degenerate key is
+  refused before pairing.
+
+## Remaining gaps
+
+- No consumer realm and no Onyx deployment yet. This is the package only.
+- The converter is validated against two real circuits (one and four public
+  signals) and one synthetic vector. Nothing here has a nontrivial constraint
+  system yet: both circuits are multiplications, so a hash circuit (Poseidon or
+  SHA-256) is the next shape to cover.
+- The local ceremony is a single contribution, so the test vector's proving key
+  is not a secret from its author. That is acceptable for a vector and is called
+  out in `circuits/README.md`.
+- Gas numbers come from the test harness, not from a transaction on Onyx.
+
+## License
+
+MIT. See `LICENSE`.
+
+## Layout
+
+```
+gno.land/p/zk/groth16/v0/    the package, hand-written tests, generated vectors
+circuits/                    multiplier.circom, product.circom, inputs, pipeline
+tools/gen_vectors.py         synthetic valid vectors, self-checking
+tools/snarkjs_to_gno.mjs     snarkjs JSON to Gno constants or a generated test
+```
+
+## Usage
+
+```go
+import "gno.land/p/zk/groth16/v0"
+
+// vk and proof are built from pinned constants. real_vector_test.gno and
+// vectors_test.gno are the reference for the shapes.
+if err := groth16.Verify(vk, proof, inputs); err != nil {
+    panic("invalid proof")
+}
+```
+
+`Verify` returns `ErrPublicInputs`, `ErrMalformedKey`, `ErrMalformedProof` or
+`ErrInvalidProof`. The distinction matters for user-facing messages: a malformed
+proof is a caller bug, an invalid proof is a rejected claim.
+
+## Running it
+
+The Gno toolchain is not vendored here. Build it once:
+
+```bash
+git clone --depth 1 https://github.com/gnolang/gno.git
+cd gno && go build -o ~/bin/gno ./gnovm/cmd/gno
+export GNOROOT="$PWD"
+```
+
+Then:
+
+```bash
+cd gno.land/p/zk/groth16/v0
+gno test -v .
+
+.venv/bin/python tools/gen_vectors.py          # regenerate vectors_test.gno
+node tools/snarkjs_to_gno.mjs --selftest       # pin the byte layouts
+```
+
+The real proof pipeline (circom, powers of tau, snarkjs, conversion) is written
+out in `circuits/README.md`. Its last step regenerates
+`gno.land/p/zk/groth16/v0/real_vector_test.gno`.
+
+## Deploying to Onyx
+
+The module path uses the `zk` namespace for local development. Gno.land mainnet
+namespaces are address-derived, so a real deployment moves the package to
+`gno.land/p/<your-namespace>/groth16/v0` and updates `gnomod.toml`. Nothing in
+the code depends on the path.
