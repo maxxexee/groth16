@@ -15,7 +15,7 @@ Everything in this table was executed in this repository. Commands are in
 
 | Check | Command | Result |
 |---|---|---|
-| Package tests | `gno test .` in `gno.land/p/zk/groth16/v0` | 16 tests pass, exit 0 |
+| Package tests | `gno test .` in the package directory | 16 tests pass, exit 0 |
 | Real circom proof, on chain | `TestRealProofVerifies` | passes; circuit `multiplier.circom`, public signal `33` |
 | Real 4-signal circuit, on chain | `TestProductProofVerifies` | passes; circuit `product.circom`, public signals `42, 2, 3, 7` |
 | Real proof, wrong input | `TestRealProofRejectsWrongInput` | `ErrInvalidProof` |
@@ -114,7 +114,8 @@ MIT. See `LICENSE`.
 ## Layout
 
 ```
-gno.land/p/zk/groth16/v0/    the package, hand-written tests, generated vectors
+gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/
+  groth16/v0/                the package, hand-written tests, generated vectors
 circuits/                    multiplier.circom, product.circom, inputs, pipeline
 tools/gen_vectors.py         synthetic valid vectors, self-checking
 tools/snarkjs_to_gno.mjs     snarkjs JSON to Gno constants or a generated test
@@ -123,7 +124,7 @@ tools/snarkjs_to_gno.mjs     snarkjs JSON to Gno constants or a generated test
 ## Usage
 
 ```go
-import "gno.land/p/zk/groth16/v0"
+import "gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0"
 
 // vk and proof are built from pinned constants. real_vector_test.gno and
 // vectors_test.gno are the reference for the shapes.
@@ -149,7 +150,7 @@ export GNOROOT="$PWD"
 Then:
 
 ```bash
-cd gno.land/p/zk/groth16/v0
+cd gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0
 gno test -v .
 
 .venv/bin/python tools/gen_vectors.py          # regenerate vectors_test.gno
@@ -158,11 +159,24 @@ node tools/snarkjs_to_gno.mjs --selftest       # pin the byte layouts
 
 The real proof pipeline (circom, powers of tau, snarkjs, conversion) is written
 out in `circuits/README.md`. Its last step regenerates
-`gno.land/p/zk/groth16/v0/real_vector_test.gno`.
+`gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/real_vector_test.gno`.
 
 ## Deploying to Onyx
 
-The module path uses the `zk` namespace for local development. Gno.land mainnet
-namespaces are address-derived, so a real deployment moves the package to
-`gno.land/p/<your-namespace>/groth16/v0` and updates `gnomod.toml`. Nothing in
-the code depends on the path.
+Gno.land has no username namespaces yet, only address-derived ones, so the
+deployer's `g1` address is part of the path. This package is built for
+`gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0` on `onyx-1`,
+and `gnomod.toml` carries the same string. Nothing in the code depends on it:
+moving namespaces is one line there plus the directory name.
+
+```bash
+gnokey maketx addpkg \
+  -pkgpath gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 \
+  -pkgdir ./gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 \
+  -gas-fee 10000ugnot -gas-wanted 10000000 \
+  -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 \
+  -simulate only supernova
+```
+
+Drop `-simulate only` to broadcast. The simulation prints the exact storage fee
+and a suggested gas figure; use those.

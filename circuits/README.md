@@ -35,8 +35,8 @@ the generated test:
 ```bash
 node ../tools/snarkjs_to_gno.mjs \
   --vk build/vk.json --proof build/proof.json --public build/public.json \
-  --test-out ../gno.land/p/zk/groth16/v0/real_vector_test.gno
-cd ../gno.land/p/zk/groth16/v0 && gno test .
+  --test-out ../gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/real_vector_test.gno
+cd ../gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 && gno test .
 ```
 
 ## Second circuit: four public signals
@@ -59,7 +59,7 @@ node ../tools/snarkjs_to_gno.mjs \
   --vk build/product_vk.json --proof build/product_proof.json \
   --public build/product_public.json --prefix product \
   --circuit circuits/product.circom \
-  --test-out ../gno.land/p/zk/groth16/v0/real_product_test.gno
+  --test-out ../gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/real_product_test.gno
 ```
 
 `--prefix` renames the generated identifiers so several vectors can share one

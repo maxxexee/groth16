@@ -25,7 +25,7 @@ try:
 except ImportError:  # pragma: no cover - older layouts
     from py_ecc.optimized_bn128 import normalize
 
-OUT_PATH = "gno.land/p/zk/groth16/v0/vectors_test.gno"
+OUT_PATH = "gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/vectors_test.gno"
 
 # Fixed scalars. Small values keep the failing cases easy to reason about; the
 # equation is what matters, not the size.
