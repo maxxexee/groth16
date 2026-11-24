@@ -172,10 +172,17 @@ and `gnomod.toml` carries the same string. Nothing in the code depends on it:
 moving namespaces is one line there plus the directory name.
 
 ```bash
+# Only the source ships. The test vectors stay in the repo: nothing on chain
+# reads them and they are most of the per-byte deploy cost.
+mkdir -p /tmp/groth16-lean
+cp gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/gnomod.toml \
+   gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/groth16.gno \
+   /tmp/groth16-lean/
+
 gnokey maketx addpkg \
   -pkgpath gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 \
-  -pkgdir ./gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0 \
-  -gas-fee 10000ugnot -gas-wanted 10000000 \
+  -pkgdir /tmp/groth16-lean \
+  -gas-fee 20000ugnot -gas-wanted 20000000 \
   -chainid onyx-1 -remote https://rpc.onyx.testnets.gno.land:443 \
   -simulate only supernova
 ```
@@ -185,14 +192,17 @@ and a suggested gas figure; use those.
 
 ### Submitted, not yet callable
 
-`addpkg` landed on 2026-11-25 at height 1,388,296:
+`addpkg` landed on 2026-11-25 at height 1,388,502. This is the second submission
+on the path: the first, at height 1,388,296, uploaded the whole directory, and
+was replaced so the parked bytes are the source only.
 
 | Field | Value |
 |---|---|
-| tx | `OPy5gSwfBhTJ3jTup4RiUqumGGwcOozermLY1EnR3N8=` |
-| gas used | 40,620,460 |
-| gas fee | 120,000 ugnot |
-| storage deposit | none yet |
+| tx | `rU24nG0SahaevEE8KMs6WmU9LSlIUSBTYxQc6h6lcY0=` |
+| source bytes | 9,466 (`gnomod.toml` and `groth16.gno`) |
+| gas used | 15,122,259 |
+| gas fee | 15,880 ugnot |
+| storage deposit | none yet, about 0.95 GNOT when enabled |
 | status | `inert`, waiting for an approver |
 
 `onyx-1` runs `vm:p:code_submission_policy = "inert"`. Under that policy
@@ -212,7 +222,8 @@ gnokey query vm/qpkgmeta_json \
 `"status":"live"` means enabled, `"inert"` means still parked, `"absent"`
 means nothing landed.
 
-Of the 40,620,460 gas, about 37.3M is the per-byte preprocess charge: 29,868
-source bytes at 1,250 gas each. Most of those bytes are the generated test
-vectors, which nothing on chain needs. A deploy directory holding only
-`gnomod.toml` and `groth16.gno` is 9,428 bytes, so roughly a third of the cost.
+Preprocess is charged at 1,250 gas per source byte, so source size is most of a
+deploy's cost: the whole directory at 29,868 bytes used 40,620,460 gas, and the
+source alone at 9,466 bytes used 15,122,259. That is a 63% cut for bytes no
+caller reads. The storage deposit scales the same way at 100 ugnot per byte,
+roughly 0.95 GNOT against 2.99 GNOT.
