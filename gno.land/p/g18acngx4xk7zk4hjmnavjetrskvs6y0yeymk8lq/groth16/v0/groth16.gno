@@ -79,6 +79,9 @@ var (
 	ErrInvalidProof = errors.New("groth16: proof does not verify")
 	// ErrPublicInputs means the input count does not match the key.
 	ErrPublicInputs = errors.New("groth16: public input count does not match verifying key")
+	// ErrInputRange means a public input is encoded at or above r, so it is a
+	// second byte representation of a value the circuit already accepts.
+	ErrInputRange = errors.New("groth16: public input is not reduced modulo the scalar field order")
 	// ErrMalformedKey means the verifying key contains a point the precompile
 	// rejects, or a degenerate point that would let the pairing product equal
 	// one for the wrong reason.
@@ -93,18 +96,32 @@ var (
 // Multiplying a G1 point by it yields the point's negation.
 const negateScalarHex = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000"
 
+// orderHex is r itself, big-endian. Public inputs are field elements, and the
+// precompiles reduce their scalar arguments modulo r, so a 32-byte encoding at
+// or above r verifies exactly like the value it reduces to.
+const orderHex = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
+
 // minusOne is decoded once at init. The value is a hard-coded constant, so a
 // decode failure is a build defect rather than runtime input.
-var minusOne = mustScalar(negateScalarHex)
+var (
+	minusOne = mustScalar(negateScalarHex)
+	order    = mustScalar(orderHex)
+)
 
 // Verify reports whether proof is valid for vk and the given public inputs.
 //
-// It returns ErrPublicInputs when len(inputs) != len(vk.IC)-1, ErrMalformedKey
-// or ErrMalformedProof when a point is not acceptable to the precompiles or is
-// the point at infinity, and ErrInvalidProof when the equation does not hold.
+// It returns ErrPublicInputs when len(inputs) != len(vk.IC)-1, ErrInputRange
+// when a public input is encoded at or above r, ErrMalformedKey or
+// ErrMalformedProof when a point is not acceptable to the precompiles or is the
+// point at infinity, and ErrInvalidProof when the equation does not hold.
 func Verify(vk VerifyingKey, proof Proof, inputs []Scalar) error {
 	if len(vk.IC) == 0 || len(inputs) != len(vk.IC)-1 {
 		return ErrPublicInputs
+	}
+	for i := range inputs {
+		if !isReduced(inputs[i]) {
+			return ErrInputRange
+		}
 	}
 	if err := vk.validate(); err != nil {
 		return err
@@ -253,6 +270,19 @@ func decodeG1(out []byte) (G1, error) {
 func probeG1(p G1) error {
 	_, err := add(p, G1{})
 	return err
+}
+
+// isReduced reports whether s is the canonical encoding of a field element, that
+// is whether s < r. Rejecting the non-canonical encodings matters to callers:
+// two byte strings for one value would count as two entries in a nullifier set
+// or a used-proof set keyed on the input bytes.
+func isReduced(s Scalar) bool {
+	for i := 0; i < scalarSize; i++ {
+		if s[i] != order[i] {
+			return s[i] < order[i]
+		}
+	}
+	return false
 }
 
 // isInfinityG1 reports whether p is the all-zero encoding, which the

@@ -106,8 +106,13 @@ package is MIT licensed, see `LICENSE`, and carries no code from it.
 - The local ceremony is a single contribution, so the test vector's proving key
   is not a secret from its author. That is acceptable for a vector and is called
   out in `circuits/README.md`.
-- Verification gas comes from the test harness. The one on-chain figure so far
-  is the `addpkg`, which is a deploy cost, not a verification cost.
+- Verification gas is now measured on chain, not in the harness: a `MsgRun` that
+  verifies the product circuit used 23.3M gas. That is affordable for
+  low-frequency checks such as one vote per member and expensive for anything
+  per-transaction, which is a limit worth stating rather than hiding.
+- Subgroup rejection is a property of the precompile, not of this package, since
+  the stdlib gives no way to test G2 membership. A test pins the observed
+  behaviour and `tools/g2cofactor` reproduces its input; see the package README.
 
 ## License
 
@@ -121,6 +126,9 @@ gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/
 circuits/                    multiplier.circom, product.circom, inputs, pipeline
 tools/gen_vectors.py         synthetic valid vectors, self-checking
 tools/snarkjs_to_gno.mjs     snarkjs JSON to Gno constants or a generated test
+tools/g2cofactor/            Go helper: builds the non-subgroup point the test uses
+scripts/localnet.sh          one command: local chain, deploy, verify, links
+scripts/verify_onchain.gno   the MsgRun runner that script sends
 ```
 
 ## Usage
@@ -162,6 +170,36 @@ node tools/snarkjs_to_gno.mjs --selftest       # pin the byte layouts
 The real proof pipeline (circom, powers of tau, snarkjs, conversion) is written
 out in `circuits/README.md`. Its last step regenerates
 `gno.land/p/g18acngx4xk7zk4hjmnavjetrskvs6y0yeymk8lq/groth16/v0/real_vector_test.gno`.
+
+### Run it on a local chain
+
+`scripts/localnet.sh` does the whole thing in one command: it starts a local Gno
+node from a fresh genesis, deploys the package with a transaction, then calls it
+from a `MsgRun` script with a real snarkjs proof and public input. Both
+transactions print their hash, height and gas. The node runs with the default
+submission policy, so no approver sits in the path.
+
+```bash
+scripts/localnet.sh          # run, open the page, serve until Ctrl-C
+KEEP=0 scripts/localnet.sh   # run, print results, exit
+```
+
+The deploy key lives in `~/.gno-localnet` and is created once, so the package
+lands at the same path and the same URL on every run. Each transaction prints an
+RPC URL that returns it as JSON (`/tx?hash=0x…`), with `"Error": null` on
+success and its gas. The chain is fresh each time, so heights and hashes change
+between runs even though the path does not.
+
+It needs `gnodev` and `gnokey` from the same checkout as `gno`:
+
+```bash
+go build -o ~/gno-build/bin/gnodev  ./contribs/gnodev
+go build -o ~/gno-build/bin/gnokey  ./gno.land/cmd/gnokey
+```
+
+A run reads roughly: deploy 18.7M gas and 24,766 bytes stored, verify 23.3M gas
+returning `groth16: proof verified on chain for input 0x21`. The node keeps its
+state in memory, so stopping it discards that history.
 
 ## Deploying to Onyx
 
@@ -209,7 +247,13 @@ was replaced so the parked bytes are the source only.
 `addpkg` stores the source without typechecking it, without executing it and
 without taking the storage deposit. One of the chain's seven `pkg_approvers`
 has to send `enablepkg` before the package is callable, and it was still parked
-when this was written.
+when this was written: at height 1,414,549 the package is `"pending":true` with
+reason `waiting for a package approver to enable it`, in a queue of 178 paths
+from 58 addresses, 121 of them realms. `vm/qinertpaths` on the public RPC lists
+them.
+
+Until then `vm/qdoc`, `vm/qfile` and `vm/qrender` all answer `package not found`
+for the path, because the source has not been compiled into the store.
 
 Check the state with:
 

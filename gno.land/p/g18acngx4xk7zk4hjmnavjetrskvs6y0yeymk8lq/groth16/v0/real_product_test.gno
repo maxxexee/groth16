@@ -118,6 +118,31 @@ func TestProductProofVerifies(t *testing.T) {
 	}
 }
 
+// TestProductProofRejectsUnreducedInput pins that input bytes above r are
+// refused. inputs[0]+r is the same field element as inputs[0], so the pairing
+// equation would still hold; only the canonicality check rejects it.
+func TestProductProofRejectsUnreducedInput(t *testing.T) {
+	inputs := productInputs(t)
+	if !isReduced(inputs[0]) {
+		t.Fatalf("premise: the fixture input must start reduced")
+	}
+	addOrder(&inputs[0])
+	if err := Verify(productKey(t), productProof(t), inputs); err != ErrInputRange {
+		t.Fatalf("want ErrInputRange, got %v", err)
+	}
+}
+
+// addOrder adds r to s in place, big-endian. The caller keeps s small enough
+// that the sum fits in 32 bytes.
+func addOrder(s *Scalar) {
+	carry := 0
+	for i := scalarSize - 1; i >= 0; i-- {
+		sum := int(s[i]) + int(order[i]) + carry
+		s[i] = byte(sum)
+		carry = sum >> 8
+	}
+}
+
 // TestProductProofRejectsWrongInput pins that the public signals are bound to the
 // proof: a different input must change vk_x and fail.
 func TestProductProofRejectsWrongInput(t *testing.T) {

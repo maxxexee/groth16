@@ -18,6 +18,23 @@ const (
 		"12c85ea5db8c6deb4aab71808dcb408fe3d1e7690c43d37b4ce6cc0166fa7daa"
 )
 
+// TestReducedBoundary pins the edge of the canonical range: r-1 is in range, r
+// is not, and zero is.
+func TestReducedBoundary(t *testing.T) {
+	top := order
+	top[scalarSize-1]--
+	if !isReduced(top) {
+		t.Fatal("r-1 must count as reduced")
+	}
+	if isReduced(order) {
+		t.Fatal("r must not count as reduced")
+	}
+	var zero Scalar
+	if !isReduced(zero) {
+		t.Fatal("0 must count as reduced")
+	}
+}
+
 func g1Generator(t *testing.T) G1 {
 	t.Helper()
 	var p G1
