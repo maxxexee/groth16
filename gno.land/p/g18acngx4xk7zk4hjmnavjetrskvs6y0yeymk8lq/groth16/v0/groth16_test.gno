@@ -162,6 +162,31 @@ func TestVerifyRejectsInfinityInProof(t *testing.T) {
 	}
 }
 
+// TestPairingInputRefusesExtraFactors pins that the size of the pairing input
+// comes from the fixed four-term equation rather than from len(factors): an
+// over-long slice is refused before anything is allocated for it, so no caller
+// can buy unmetered copying by passing more factors than the protocol has.
+func TestPairingInputRefusesExtraFactors(t *testing.T) {
+	if maxPairingFactors != 4 {
+		t.Fatalf("maxPairingFactors = %d, want 4", maxPairingFactors)
+	}
+	tooMany := make([]pairing, maxPairingFactors+1)
+	if in, ok := encodePairingInput(tooMany); ok || in != nil {
+		t.Fatalf("%d factors accepted: ok=%v len=%d", len(tooMany), ok, len(in))
+	}
+	if pairingIsOne(tooMany) {
+		t.Fatal("a product with more factors than the equation has reported one")
+	}
+	exact := tooMany[:maxPairingFactors]
+	in, ok := encodePairingInput(exact)
+	if !ok {
+		t.Fatalf("%d factors refused", len(exact))
+	}
+	if want := maxPairingFactors * pairingChunkSize; len(in) != want {
+		t.Fatalf("%d factors encoded to %d bytes, want %d", len(exact), len(in), want)
+	}
+}
+
 // TestVerifyRejectsOffCurveKeyPoint pins that a point the precompile refuses is
 // reported as a key defect, not as a false proof.
 func TestVerifyRejectsOffCurveKeyPoint(t *testing.T) {

@@ -45,6 +45,11 @@ const (
 	pairingChunkSize = g1Size + g2Size
 	// pairingWordSize is the length of the pairing precompile's boolean answer.
 	pairingWordSize = 32
+	// maxPairingFactors is the number of factors in the verification equation:
+	// (-A, B), (alpha, beta), (vk_x, gamma) and (C, delta). It is fixed by the
+	// protocol, so the encoder refuses anything longer instead of sizing an
+	// allocation from a caller-supplied length.
+	maxPairingFactors = 4
 )
 
 // G1 is a point on the BN254 G1 curve in the precompile's 64-byte encoding.
@@ -82,12 +87,15 @@ var (
 	// ErrInputRange means a public input is encoded at or above r, so it is a
 	// second byte representation of a value the circuit already accepts.
 	ErrInputRange = errors.New("groth16: public input is not reduced modulo the scalar field order")
-	// ErrMalformedKey means the verifying key contains a point the precompile
-	// rejects, or a degenerate point that would let the pairing product equal
-	// one for the wrong reason.
+	// ErrMalformedKey means the verifying key is degenerate or unusable: a point
+	// at infinity in Alpha, Beta, Gamma or Delta, or an IC point the precompile
+	// rejects. An off-curve Beta, Gamma or Delta cannot be detected ahead of the
+	// pairing, so it surfaces as ErrInvalidProof instead.
 	ErrMalformedKey = errors.New("groth16: malformed verifying key")
-	// ErrMalformedProof means a proof point is rejected by the precompile or is
-	// the point at infinity, which no valid Groth16 proof contains.
+	// ErrMalformedProof means a proof point is the point at infinity, which no
+	// valid Groth16 proof contains, or A is a point the precompile rejects. B and
+	// C are only readable through the pairing, so an off-curve B or C surfaces as
+	// ErrInvalidProof.
 	ErrMalformedProof = errors.New("groth16: malformed proof")
 )
 
@@ -111,9 +119,12 @@ var (
 // Verify reports whether proof is valid for vk and the given public inputs.
 //
 // It returns ErrPublicInputs when len(inputs) != len(vk.IC)-1, ErrInputRange
-// when a public input is encoded at or above r, ErrMalformedKey or
-// ErrMalformedProof when a point is not acceptable to the precompiles or is the
-// point at infinity, and ErrInvalidProof when the equation does not hold.
+// when a public input is encoded at or above r, ErrMalformedKey when a key point
+// is at infinity or an IC point is rejected, ErrMalformedProof when a proof point
+// is at infinity or A is rejected, and ErrInvalidProof when the equation does not
+// hold, which is also how an off-curve B, C, Beta, Gamma or Delta is reported.
+// Every one of those cases is a rejection: the classification only tells a caller
+// whether the input it built is unusable or the proof it built is false.
 func Verify(vk VerifyingKey, proof Proof, inputs []Scalar) error {
 	if len(vk.IC) == 0 || len(inputs) != len(vk.IC)-1 {
 		return ErrPublicInputs
@@ -211,7 +222,11 @@ var pairingTrue = [pairingWordSize]byte{pairingWordSize - 1: 1}
 // identity in GT. A short or nil answer means the precompile rejected an input
 // point, which is not the identity and therefore not a pass.
 func pairingIsOne(factors []pairing) bool {
-	out := bn254.PairingCheck(encodePairingInput(factors))
+	in, ok := encodePairingInput(factors)
+	if !ok {
+		return false
+	}
+	out := bn254.PairingCheck(in)
 	if len(out) != pairingWordSize {
 		return false
 	}
@@ -222,14 +237,22 @@ func pairingIsOne(factors []pairing) bool {
 
 // encodePairingInput lays the factors out as the precompile reads them: for each
 // factor, the 64-byte G1 point then the 128-byte G2 point, in the given order.
-func encodePairingInput(factors []pairing) []byte {
+//
+// It reports false, having allocated nothing, when len(factors) exceeds
+// maxPairingFactors. The factor count is a constant of the equation rather than
+// an input, so a longer slice is a programming error and the copy it would
+// cause is not something a caller can buy.
+func encodePairingInput(factors []pairing) ([]byte, bool) {
+	if len(factors) > maxPairingFactors {
+		return nil, false
+	}
 	in := make([]byte, len(factors)*pairingChunkSize)
 	for i, f := range factors {
 		off := i * pairingChunkSize
 		copy(in[off:off+g1Size], f.g1[:])
 		copy(in[off+g1Size:off+pairingChunkSize], f.g2[:])
 	}
-	return in
+	return in, true
 }
 
 // negate returns -p by multiplying by r-1.
