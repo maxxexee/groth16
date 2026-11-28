@@ -39,27 +39,29 @@ constants, and `circuits/` holds two circuits to regenerate vectors with.
 ## Errors
 
 `Verify` returns `ErrMalformedProof`, `ErrMalformedKey`, `ErrPublicInputs`,
-`ErrInputRange` or `ErrInvalidProof`. A malformed curve point, a wrong public
-input count, or an input greater than or equal to the group order is rejected
-before any pairing runs; everything else that fails the equation is
+`ErrInputRange` or `ErrInvalidProof`. A malformed `Alpha` or `IC` point, a
+malformed `A`, a wrong public input count, or an input greater than or equal to
+the group order is rejected before any pairing runs. An off-curve `B`, `C`,
+`Beta`, `Gamma` or `Delta` is only visible to the pairing and comes back as
 `ErrInvalidProof`.
 
 ## Subgroup validation
 
 `crypto/bn254` exposes `G1Add`, `G1Mul` and `PairingCheck`, with no G2 arithmetic
 and no membership test, so this package cannot check that proof elements are in
-the order-r subgroup before using them. What happens instead is measured rather
-than assumed. `TestProofWithCofactorComponentInBIsRejected` feeds a proof whose
-`B` carries a point of order dividing the G2 cofactor, and gets
-`ErrInvalidProof`: the shifted point passes every check this package performs and
-is rejected by the pairing itself, because the final exponentiation of a
-non-subgroup input lands on a value other than one.
+the order-r subgroup before using them. The precompile does it while parsing:
+`parseG2` in `gnovm/stdlibs/crypto/bn254/bn254.go` rejects a point that is on the
+twist but not in the order-r subgroup, and `PairingCheck` then answers nil, which
+this package reports as `ErrInvalidProof`.
 
-That makes subgroup rejection a property of the precompile, not a guarantee of
-this package, so the test pins it. If a future stdlib change made `PairingCheck`
-ignore non-subgroup components, the test fails instead of the verifier quietly
-accepting non-canonical proofs. `tools/g2cofactor` regenerates the constant in
-that test from the real proof vector.
+That is the stdlib's check, not this package's, so
+`TestProofWithCofactorComponentInBIsRejected` pins the outcome: it feeds a proof
+whose `B` carries a point of order dividing the G2 cofactor and expects
+`ErrInvalidProof`. The test cannot tell the two possible mechanisms apart, a
+parse-time rejection or a pairing that misses one, because both end in the same
+error. It fails if a future stdlib stops rejecting the point and the equation
+somehow still holds. `tools/g2cofactor` regenerates the constant in that test
+from the real proof vector.
 
 Two consequences for anyone building on this:
 

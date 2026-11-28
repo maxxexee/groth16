@@ -88,9 +88,9 @@ var (
 	// second byte representation of a value the circuit already accepts.
 	ErrInputRange = errors.New("groth16: public input is not reduced modulo the scalar field order")
 	// ErrMalformedKey means the verifying key is degenerate or unusable: a point
-	// at infinity in Alpha, Beta, Gamma or Delta, or an IC point the precompile
-	// rejects. An off-curve Beta, Gamma or Delta cannot be detected ahead of the
-	// pairing, so it surfaces as ErrInvalidProof instead.
+	// at infinity in Alpha, Beta, Gamma or Delta, or an Alpha or IC point the
+	// precompile rejects. An off-curve Beta, Gamma or Delta cannot be detected
+	// ahead of the pairing, so it surfaces as ErrInvalidProof instead.
 	ErrMalformedKey = errors.New("groth16: malformed verifying key")
 	// ErrMalformedProof means a proof point is the point at infinity, which no
 	// valid Groth16 proof contains, or A is a point the precompile rejects. B and
@@ -120,9 +120,10 @@ var (
 //
 // It returns ErrPublicInputs when len(inputs) != len(vk.IC)-1, ErrInputRange
 // when a public input is encoded at or above r, ErrMalformedKey when a key point
-// is at infinity or an IC point is rejected, ErrMalformedProof when a proof point
-// is at infinity or A is rejected, and ErrInvalidProof when the equation does not
-// hold, which is also how an off-curve B, C, Beta, Gamma or Delta is reported.
+// is at infinity or Alpha or an IC point is rejected, ErrMalformedProof when a
+// proof point is at infinity or A is rejected, and ErrInvalidProof when the
+// equation does not hold, which is also how an off-curve B, C, Beta, Gamma or
+// Delta is reported.
 // Every one of those cases is a rejection: the classification only tells a caller
 // whether the input it built is unusable or the proof it built is false.
 func Verify(vk VerifyingKey, proof Proof, inputs []Scalar) error {
@@ -172,9 +173,16 @@ func (vk VerifyingKey) validate() error {
 		return ErrMalformedKey
 	}
 	// A well-formed key still has to be accepted by the precompiles, which is
-	// only observable by using it. Adding IC[0] to the identity is the cheapest
-	// use that both validates the point and leaves the accumulator unchanged.
-	if _, err := add(vk.IC[0], G1{}); err != nil {
+	// only observable by using it. Adding a point to the identity is the
+	// cheapest use that both validates the point and leaves it unchanged.
+	//
+	// Alpha and the IC points are the only key material this package can hand to
+	// a G1 precompile. Beta, Gamma and Delta have no G2 op to probe with, so they
+	// are checked by the pairing and reported as ErrInvalidProof.
+	if err := probeG1(vk.Alpha); err != nil {
+		return ErrMalformedKey
+	}
+	if err := probeG1(vk.IC[0]); err != nil {
 		return ErrMalformedKey
 	}
 	return nil

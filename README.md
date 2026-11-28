@@ -110,9 +110,11 @@ package is MIT licensed, see `LICENSE`, and carries no code from it.
   verifies the product circuit used 23.3M gas. That is affordable for
   low-frequency checks such as one vote per member and expensive for anything
   per-transaction, which is a limit worth stating rather than hiding.
-- Subgroup rejection is a property of the precompile, not of this package, since
-  the stdlib gives no way to test G2 membership. A test pins the observed
-  behaviour and `tools/g2cofactor` reproduces its input; see the package README.
+- Subgroup rejection is the stdlib's, not this package's: `parseG2` in
+  `gnovm/stdlibs/crypto/bn254/bn254.go` refuses a G2 point outside the order-r
+  subgroup before the pairing runs, and Gno has no callable membership test. A
+  test pins the observed behaviour and `tools/g2cofactor` regenerates its input;
+  see the package README.
 
 ## License
 

@@ -189,11 +189,16 @@ func TestPairingInputRefusesExtraFactors(t *testing.T) {
 
 // TestVerifyRejectsOffCurveKeyPoint pins that a point the precompile refuses is
 // reported as a key defect, not as a false proof.
+//
+// Beta, Gamma and Delta have to be set to real points here. Leaving them zero
+// makes the infinity check the one that fires, which would pass this test
+// whatever Alpha is.
 func TestVerifyRejectsOffCurveKeyPoint(t *testing.T) {
 	var bad G1
 	bad[31] = 1
 	bad[63] = 3 // (1, 3) is not on y^2 = x^3 + 3
-	vk := VerifyingKey{Alpha: bad, Beta: g2Generator(t), IC: []G1{g1Generator(t)}}
+	g2 := g2Generator(t)
+	vk := VerifyingKey{Alpha: bad, Beta: g2, Gamma: g2, Delta: g2, IC: []G1{g1Generator(t)}}
 	err := Verify(vk, Proof{A: g1Generator(t), B: g2Generator(t), C: g1Generator(t)}, nil)
 	if err != ErrMalformedKey {
 		t.Fatalf("want ErrMalformedKey, got %v", err)

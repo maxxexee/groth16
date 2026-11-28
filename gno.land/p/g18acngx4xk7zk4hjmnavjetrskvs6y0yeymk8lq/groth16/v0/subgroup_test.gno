@@ -14,18 +14,17 @@ const productProofBShifted = "0086cc967d056ce1a9a5002640e4b9b029b5165528da7b7ac4
 // TestProofWithCofactorComponentInBIsRejected pins what happens to a proof whose
 // B carries a component outside the order-r subgroup.
 //
-// This package has no explicit subgroup check because it cannot: crypto/bn254
-// exposes G1Add, G1Mul and PairingCheck only, with no G2 arithmetic and no
-// membership test. The shifted B passes everything the package does check
-// (length, non-zero, and the precompile's own on-curve parsing), so the
-// rejection below comes from the pairing check itself. The pairing is bilinear
-// on r-torsion inputs, and on an input outside the subgroup its final
-// exponentiation lands on a value other than one, so the equation fails.
+// The rejection happens in the precompile's parser, not in the pairing. The
+// stdlib's parseG2 (gnovm/stdlibs/crypto/bn254/bn254.go) rejects a point that is
+// on the twist but not in the order-r subgroup, PairingCheck then answers nil,
+// and this package reports the short answer as ErrInvalidProof.
 //
-// That makes subgroup rejection a property of the precompile rather than a
-// guarantee of this package, which is why the behaviour is pinned here: if a
-// future stdlib change made PairingCheck ignore non-subgroup components, this
-// test fails instead of the verifier silently accepting non-canonical proofs.
+// Gno cannot ask the membership question directly: crypto/bn254 exposes G1Add,
+// G1Mul and PairingCheck only, with no G2 arithmetic and no membership test. So
+// this is the stdlib's check, not this package's, and the test is what notices if
+// a future stdlib drops it. The test cannot tell the two possible mechanisms
+// apart, because a point the parser accepts and the pairing rejects also ends in
+// ErrInvalidProof; it pins the outcome, which is what callers depend on.
 func TestProofWithCofactorComponentInBIsRejected(t *testing.T) {
 	proof := productProof(t)
 	if proof.B == productG2(t, productProofBShifted) {
